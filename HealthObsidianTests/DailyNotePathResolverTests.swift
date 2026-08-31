@@ -116,6 +116,67 @@ struct DailyNotePathResolverTests {
         }
     }
 
+    @Test func rejectsTrailingSlashConsecutiveSlashesAndStrayBraces() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let date = Date(timeIntervalSince1970: 1_788_163_200)
+
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.resolve(
+                directoryTemplate: "Daily/",
+                fileNameTemplate: "{yyyy}-{MM}-{dd}.md",
+                date: date,
+                calendar: calendar
+            )
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.resolve(
+                directoryTemplate: "Daily/{yyyy}/{MM}/",
+                fileNameTemplate: "{yyyy}-{MM}-{dd}.md",
+                date: date,
+                calendar: calendar
+            )
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.resolve(
+                directoryTemplate: "Daily//{yyyy}",
+                fileNameTemplate: "{yyyy}-{MM}-{dd}.md",
+                date: date,
+                calendar: calendar
+            )
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.resolve(
+                directoryTemplate: "Daily/{yyyy}}",
+                fileNameTemplate: "{yyyy}-{MM}-{dd}.md",
+                date: date,
+                calendar: calendar
+            )
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.resolve(
+                directoryTemplate: "}Daily/{yyyy}",
+                fileNameTemplate: "{yyyy}-{MM}-{dd}.md",
+                date: date,
+                calendar: calendar
+            )
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.resolve(
+                directoryTemplate: "Daily/{yyyy}",
+                fileNameTemplate: "{yyyy}-{MM}-{dd}}.md",
+                date: date,
+                calendar: calendar
+            )
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.validatedRelativePath("Daily/2026/08/")
+        }
+        #expect(throws: NoteWriteError.self) {
+            try DailyNotePathResolver.validatedRelativePath("Daily//2026-08-31.md")
+        }
+    }
+
     @Test func rejectsUnknownAndUnclosedPathTokens() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
@@ -148,6 +209,25 @@ struct DailyNotePathResolverTests {
         )
         #expect(throws: NoteWriteError.pathEscapesRoot) {
             try DailyNotePathResolver.absoluteURL(root: root, relativePath: escaped)
+        }
+    }
+
+    @Test func absoluteURLRejectsExistingSymlinkEscape() throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HealthObsidianPathSymlink-\(UUID().uuidString)", isDirectory: true)
+        let root = parent.appendingPathComponent("vault", isDirectory: true)
+        let outside = parent.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Daily", isDirectory: true),
+            withDestinationURL: outside
+        )
+        let resolved = try DailyNotePathResolver.validatedRelativePath("Daily/2026-08-31.md")
+        #expect(throws: NoteWriteError.pathEscapesRoot) {
+            try DailyNotePathResolver.absoluteURL(root: root, relativePath: resolved)
         }
     }
 }

@@ -184,6 +184,73 @@ struct ManagedNoteMergerTests {
         #expect(merged.contains("Hello"))
     }
 
+    @Test func frontmatterDisabledKeepsValidYAMLMarkersAndStillUpdatesBody() throws {
+        let original = """
+        ---
+        tags: daily
+        \(NoteMarkers.yamlStart)
+        steps: 1
+        \(NoteMarkers.yamlEnd)
+        ---
+        Hello
+
+        \(NoteMarkers.bodyStart)
+        old body
+        \(NoteMarkers.bodyEnd)
+        """
+        let merged = try ManagedNoteMerger.merge(existing: original, yamlInterior: nil, bodyInterior: body)
+        #expect(merged.contains("tags: daily"))
+        #expect(merged.contains(NoteMarkers.yamlStart))
+        #expect(merged.contains("steps: 1"))
+        #expect(managedYAMLLines(merged) == ["steps: 1"])
+        #expect(merged.contains(body))
+        #expect(!merged.contains("old body"))
+        #expect(merged.contains("Hello"))
+        #expect(merged.components(separatedBy: NoteMarkers.yamlStart).count == 2)
+    }
+
+    @Test func frontmatterDisabledFailsClosedOnDuplicateYAMLMarkersAndDoesNotTouchBody() {
+        let original = """
+        ---
+        \(NoteMarkers.yamlStart)
+        steps: 1
+        \(NoteMarkers.yamlEnd)
+        \(NoteMarkers.yamlStart)
+        steps: 2
+        \(NoteMarkers.yamlEnd)
+        ---
+        Hello
+        """
+        #expect(throws: NoteWriteError.self) {
+            try ManagedNoteMerger.merge(existing: original, yamlInterior: nil, bodyInterior: "should-not-write")
+        }
+    }
+
+    @Test func frontmatterDisabledFailsClosedOnYAMLMarkersOutsideFrontmatter() {
+        let original = """
+        Hello
+        \(NoteMarkers.yamlStart)
+        steps: 1
+        \(NoteMarkers.yamlEnd)
+        """
+        #expect(throws: NoteWriteError.self) {
+            try ManagedNoteMerger.merge(existing: original, yamlInterior: nil, bodyInterior: "should-not-write")
+        }
+    }
+
+    @Test func frontmatterDisabledFailsClosedOnMissingYAMLEnd() {
+        let original = """
+        ---
+        \(NoteMarkers.yamlStart)
+        steps: 1
+        ---
+        Hello
+        """
+        #expect(throws: NoteWriteError.self) {
+            try ManagedNoteMerger.merge(existing: original, yamlInterior: nil, bodyInterior: "should-not-write")
+        }
+    }
+
     @Test func failedMergeDoesNotNeedToMutateCallerString() {
         let existing = "\(NoteMarkers.bodyEnd)\nonly-end"
         let snapshot = existing

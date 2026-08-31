@@ -124,6 +124,81 @@ struct ManagedNoteWriterTests {
         #expect(!FileManager.default.fileExists(atPath: parent.appendingPathComponent("outside.md").path))
     }
 
+    @Test func rejectsSymlinkThatEscapesRootAndDoesNotWriteOutside() throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HealthObsidianWriterSymlink-\(UUID().uuidString)", isDirectory: true)
+        let root = parent.appendingPathComponent("vault", isDirectory: true)
+        let outside = parent.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Daily", isDirectory: true),
+            withDestinationURL: outside
+        )
+
+        #expect(throws: NoteWriteError.pathEscapesRoot) {
+            try ManagedNoteWriter.write(
+                inRoot: root,
+                relativePath: "Daily/2026/08/2026-08-31.md",
+                yamlInterior: "steps: 1",
+                bodyInterior: "nope"
+            )
+        }
+        #expect(!FileManager.default.fileExists(atPath: outside.appendingPathComponent("2026").path))
+        #expect(!FileManager.default.fileExists(atPath: outside.appendingPathComponent("2026-08-31.md").path))
+    }
+
+    @Test func followsSymlinkThatStaysInsideRoot() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let notes = root.appendingPathComponent("Notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: root.appendingPathComponent("Daily", isDirectory: true),
+            withDestinationURL: notes
+        )
+
+        let url = try ManagedNoteWriter.write(
+            inRoot: root,
+            relativePath: "Daily/inside.md",
+            yamlInterior: "steps: 4",
+            bodyInterior: "inside"
+        )
+        #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("inside.md").path))
+        let text = try String(contentsOf: url, encoding: .utf8)
+        #expect(text.contains("steps: 4"))
+        #expect(text.contains("inside"))
+    }
+
+    @Test func frontmatterDisabledWithBrokenYAMLMarkersLeavesFileUnchanged() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fileURL = root.appendingPathComponent("2026-08-31.md")
+        let original = """
+        ---
+        \(NoteMarkers.yamlStart)
+        steps: 1
+        \(NoteMarkers.yamlStart)
+        steps: 2
+        \(NoteMarkers.yamlEnd)
+        ---
+        Hello
+        """
+        try original.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        #expect(throws: NoteWriteError.self) {
+            try ManagedNoteWriter.write(
+                inRoot: root,
+                relativePath: "2026-08-31.md",
+                yamlInterior: nil,
+                bodyInterior: "should-not-write"
+            )
+        }
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == original)
+    }
+
     private func makeRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("HealthObsidianWriter-\(UUID().uuidString)", isDirectory: true)

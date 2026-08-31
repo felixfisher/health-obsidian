@@ -58,15 +58,18 @@ nonisolated enum DailyNotePathResolver {
     }
 
     static func absoluteURL(root: URL, relativePath: DailyNoteResolvedPath) throws -> URL {
+        _ = try lexicalAbsoluteURL(root: root, relativePath: relativePath)
+        return try provenContainedURL(root: root, relativePath: relativePath)
+    }
+
+    static func lexicalAbsoluteURL(root: URL, relativePath: DailyNoteResolvedPath) throws -> URL {
         let rootURL = root.standardizedFileURL
         var url = rootURL
         for component in relativePath.components {
             url.appendPathComponent(component, isDirectory: false)
         }
         let standardized = url.standardizedFileURL
-        let rootPath = rootURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard standardized.path.hasPrefix(prefix), standardized.path != rootPath else {
+        guard isStrictlyInside(standardized, root: rootURL) else {
             throw NoteWriteError.pathEscapesRoot
         }
         return standardized
@@ -96,11 +99,10 @@ nonisolated enum DailyNotePathResolver {
     }
 
     private static func splitPath(_ path: String) -> [String] {
-        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !trimmed.isEmpty else {
+        guard !path.isEmpty else {
             return []
         }
-        return trimmed.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        return path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
     }
 
     private static func validateTemplateSyntax(_ template: String, allowsSlash: Bool, field: String) throws {
@@ -131,6 +133,8 @@ nonisolated enum DailyNotePathResolver {
                     throw NoteWriteError.invalidPath("\(field)含有无法识别的日期标记。只支持 {yyyy}、{MM}、{dd}。")
                 }
                 index = close.upperBound
+            } else if template[index] == "}" {
+                throw NoteWriteError.invalidPath("\(field)含有无法识别的日期标记。只支持 {yyyy}、{MM}、{dd}。")
             } else {
                 index = template.index(after: index)
             }
@@ -155,8 +159,64 @@ nonisolated enum DailyNotePathResolver {
         if component == "." || component == ".." {
             throw NoteWriteError.invalidPath("\(field)不能使用 . 或 ..。")
         }
-        if component.contains("\0") || component.contains(":") {
+        if component.contains("\0") || component.contains(":") || component.contains("{") || component.contains("}") {
             throw NoteWriteError.invalidPath("\(field)含有非法字符。")
         }
+    }
+
+    private static func provenContainedURL(
+        root: URL,
+        relativePath: DailyNoteResolvedPath
+    ) throws -> URL {
+        let fileManager = FileManager.default
+        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: resolvedRoot.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw NoteWriteError.pathEscapesRoot
+        }
+
+        var proven = resolvedRoot
+        for (index, component) in relativePath.components.enumerated() {
+            let isLast = index == relativePath.components.count - 1
+            let next = proven.appendingPathComponent(component, isDirectory: !isLast)
+            if isSymlink(next, fileManager: fileManager) || fileManager.fileExists(atPath: next.path) {
+                let resolved = next.resolvingSymlinksInPath().standardizedFileURL
+                guard fileManager.fileExists(atPath: resolved.path), isStrictlyInside(resolved, root: resolvedRoot) else {
+                    throw NoteWriteError.pathEscapesRoot
+                }
+                proven = resolved
+            } else {
+                var candidate = next
+                if index + 1 < relativePath.components.count {
+                    for rest in relativePath.components[(index + 1)...] {
+                        candidate.appendPathComponent(rest, isDirectory: false)
+                    }
+                }
+                let standardized = candidate.standardizedFileURL
+                guard isStrictlyInside(standardized, root: resolvedRoot) else {
+                    throw NoteWriteError.pathEscapesRoot
+                }
+                return standardized
+            }
+        }
+
+        guard isStrictlyInside(proven, root: resolvedRoot) else {
+            throw NoteWriteError.pathEscapesRoot
+        }
+        return proven
+    }
+
+    private static func isStrictlyInside(_ url: URL, root: URL) -> Bool {
+        let rootPath = root.standardizedFileURL.path
+        let urlPath = url.standardizedFileURL.path
+        guard urlPath != rootPath else {
+            return false
+        }
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        return urlPath.hasPrefix(prefix)
+    }
+
+    private static func isSymlink(_ url: URL, fileManager: FileManager) -> Bool {
+        (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil
     }
 }

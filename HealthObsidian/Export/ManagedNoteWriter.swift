@@ -60,13 +60,6 @@ nonisolated enum ManagedNoteWriter {
     ) throws -> URL {
         let resolved = try DailyNotePathResolver.validatedRelativePath(relativePath)
         let fileURL = try DailyNotePathResolver.absoluteURL(root: rootDirectory, relativePath: resolved)
-        let parent = fileURL.deletingLastPathComponent().standardizedFileURL
-        let rootPath = rootDirectory.standardizedFileURL.path
-        let parentPath = parent.path
-        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard parentPath == rootPath || parentPath.hasPrefix(rootPrefix) else {
-            throw NoteWriteError.pathEscapesRoot
-        }
 
         var coordinationError: NSError?
         var operationError: Error?

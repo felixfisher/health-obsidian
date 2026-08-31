@@ -30,9 +30,7 @@ nonisolated enum ManagedNoteMerger {
         let newline = detectNewline(peeled.rest)
         var text = peeled.rest
 
-        if yamlInterior != nil {
-            try assertYAMLMarkersAreUsable(in: text)
-        }
+        try assertYAMLMarkersAreUsable(in: text)
         try assertBodyMarkersAreUsable(in: text)
 
         if let yamlInterior {
