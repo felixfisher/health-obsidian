@@ -97,7 +97,7 @@ nonisolated enum ManagedNoteRenderer {
                 dayKey: "2026-08-31",
                 energyLevel: 4,
                 mood: .good,
-                discomfort: .none,
+                discomfort: DailyCheckIn.DiscomfortPresence.none,
                 alcohol: .no,
                 coffeeCups: 1,
                 exerciseFeeling: .excellent,
