@@ -7,27 +7,35 @@ import Foundation
 
 nonisolated enum HealthDateRange {
     static func yesterday(calendar: Calendar, now: Date) -> DateInterval? {
-        let todayStart = calendar.startOfDay(for: now)
+        activityWindow(forReportDate: calendar.startOfDay(for: now), calendar: calendar)
+    }
 
-        guard let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: todayStart) else {
+    static func activityWindow(forReportDate reportDate: Date, calendar: Calendar) -> DateInterval? {
+        let reportStart = calendar.startOfDay(for: reportDate)
+
+        guard let activityStart = calendar.date(byAdding: .day, value: -1, to: reportStart) else {
             return nil
         }
 
-        return DateInterval(start: yesterdayStart, end: todayStart)
+        return DateInterval(start: activityStart, end: reportStart)
     }
 
     static func sleepWindow(calendar: Calendar, now: Date) -> DateInterval? {
-        let todayStart = calendar.startOfDay(for: now)
-        guard let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: todayStart) else {
+        sleepWindow(forReportDate: calendar.startOfDay(for: now), calendar: calendar)
+    }
+
+    static func sleepWindow(forReportDate reportDate: Date, calendar: Calendar) -> DateInterval? {
+        let reportStart = calendar.startOfDay(for: reportDate)
+        guard let previousStart = calendar.date(byAdding: .day, value: -1, to: reportStart) else {
             return nil
         }
 
-        var startComponents = calendar.dateComponents([.year, .month, .day], from: yesterdayStart)
+        var startComponents = calendar.dateComponents([.year, .month, .day], from: previousStart)
         startComponents.hour = 18
         startComponents.minute = 0
         startComponents.second = 0
 
-        var endComponents = calendar.dateComponents([.year, .month, .day], from: todayStart)
+        var endComponents = calendar.dateComponents([.year, .month, .day], from: reportStart)
         endComponents.hour = 12
         endComponents.minute = 0
         endComponents.second = 0
@@ -41,6 +49,18 @@ nonisolated enum HealthDateRange {
         }
 
         return DateInterval(start: start, end: end)
+    }
+
+    static func isFutureReportDate(_ date: Date, now: Date, calendar: Calendar) -> Bool {
+        calendar.startOfDay(for: date) > calendar.startOfDay(for: now)
+    }
+
+    static func clampedReportDate(_ date: Date, now: Date, calendar: Calendar) -> Date {
+        min(calendar.startOfDay(for: date), calendar.startOfDay(for: now))
+    }
+
+    static func exclusiveEndOfDay(_ date: Date, calendar: Calendar) -> Date? {
+        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date))
     }
 
     static func dayStamp(_ date: Date, calendar: Calendar) -> String {

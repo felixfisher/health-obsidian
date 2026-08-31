@@ -16,6 +16,7 @@ nonisolated struct DailyHealth: Equatable, Sendable {
     var hearing: HearingSummary
     var sleep: SleepSummary?
     var body: BodyMeasurement
+    var checkIn: DailyCheckIn?
     var warnings: [String]
 
     init(
@@ -29,6 +30,7 @@ nonisolated struct DailyHealth: Equatable, Sendable {
         hearing: HearingSummary = HearingSummary(),
         sleep: SleepSummary? = nil,
         body: BodyMeasurement = BodyMeasurement(),
+        checkIn: DailyCheckIn? = nil,
         warnings: [String] = []
     ) {
         self.reportDate = reportDate
@@ -41,6 +43,7 @@ nonisolated struct DailyHealth: Equatable, Sendable {
         self.hearing = hearing
         self.sleep = sleep
         self.body = body
+        self.checkIn = checkIn
         self.warnings = warnings
     }
 

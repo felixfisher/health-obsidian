@@ -61,6 +61,7 @@ struct MetricNormalizerTests {
         let snapshot = try #require(HealthTimeSnapshot.make(now: now, calendar: calendar))
         #expect(snapshot.now == now)
         #expect(snapshot.generatedAt == now)
+        #expect(snapshot.weightQueryEnd == now)
         #expect(HealthDateRange.dayStamp(snapshot.reportDate, calendar: calendar) == "2026-08-29")
         #expect(HealthDateRange.dayStamp(snapshot.activityDate, calendar: calendar) == "2026-08-28")
         #expect(calendar.component(.hour, from: snapshot.activityInterval.start) == 0)

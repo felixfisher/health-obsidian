@@ -353,6 +353,156 @@ struct HealthExportTests {
         #expect(warnings == ["heart_rate: 查询失败"])
     }
 
+    @Test @MainActor func exportSelectedDateUsesMatchingFileNameAndCheckIn() async throws {
+        let suiteName = "HealthObsidianTests.CheckInExport.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        let locale = Locale(identifier: "en_US")
+        let reportDate = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 31)))
+        let now = try #require(calendar.date(from: DateComponents(
+            year: 2026,
+            month: 9,
+            day: 2,
+            hour: 10,
+            minute: 15
+        )))
+
+        let store = DailyCheckInStore(defaults: defaults, calendar: calendar)
+        try store.save(
+            DailyCheckIn(
+                dayKey: "2026-08-31",
+                energyLevel: 4,
+                mood: .good,
+                discomfort: .none,
+                alcohol: .no,
+                coffeeCups: 1,
+                exerciseFeeling: .excellent,
+                dailyNote: "历史日报"
+            )
+        )
+
+        let steps = MockHealthProvider()
+        steps.result = .success(DailyHealth(
+            reportDate: try #require(calendar.date(from: DateComponents(year: 2026, month: 1, day: 1))),
+            activityDate: try #require(calendar.date(from: DateComponents(year: 2025, month: 12, day: 31))),
+            steps: 8_000,
+            generatedAt: reportDate
+        ))
+        let vault = MockVaultWriter()
+        let exporter = HealthExportManager(
+            healthProvider: steps,
+            vault: vault,
+            checkInProvider: store,
+            calendar: calendar,
+            locale: locale,
+            now: { now }
+        )
+
+        await exporter.exportSelectedDate(reportDate)
+
+        #expect(vault.writeCount == 1)
+        #expect(vault.lastFileName == "2026-08-31.md")
+        let markdown = try #require(vault.lastText)
+        #expect(markdown.contains("date: 2026-08-31"))
+        #expect(markdown.contains("activity_date: 2026-08-30"))
+        #expect(markdown.contains("generated_at: 2026-09-02T10:15:00+08:00"))
+        #expect(markdown.contains("steps: 8000"))
+        #expect(markdown.contains("energy_level: 4"))
+        #expect(markdown.contains("mood: \"good\""))
+        #expect(markdown.contains("daily_note: \"历史日报\""))
+        #expect(markdown.contains("- Mood: Good"))
+        #expect(markdown.contains("## Body Check-in"))
+        #expect(markdown.contains("## Body"))
+
+        let snapshot = try #require(steps.lastSnapshot)
+        #expect(HealthDateRange.dayStamp(snapshot.reportDate, calendar: calendar) == "2026-08-31")
+        #expect(HealthDateRange.dayStamp(snapshot.activityDate, calendar: calendar) == "2026-08-30")
+        #expect(snapshot.generatedAt == now)
+        #expect(snapshot.weightQueryEnd == HealthDateRange.exclusiveEndOfDay(reportDate, calendar: calendar))
+        #expect(calendar.component(.hour, from: snapshot.activityInterval.start) == 0)
+        #expect(calendar.component(.hour, from: snapshot.sleepInterval.start) == 18)
+        #expect(calendar.component(.day, from: snapshot.sleepInterval.start) == 30)
+        #expect(calendar.component(.hour, from: snapshot.sleepInterval.end) == 12)
+        #expect(calendar.component(.day, from: snapshot.sleepInterval.end) == 31)
+
+        guard case let .succeeded(fileName, exportedAt, warnings) = exporter.state else {
+            Issue.record("导出所选日期应成功")
+            return
+        }
+        #expect(fileName == "2026-08-31.md")
+        #expect(exportedAt == now)
+        #expect(warnings.isEmpty)
+    }
+
+    @Test @MainActor func exportWithoutCheckInStillWritesHealthData() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        let reportDate = try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 31)))
+        let now = try #require(calendar.date(from: DateComponents(
+            year: 2026, month: 8, day: 31, hour: 9
+        )))
+        let steps = MockHealthProvider()
+        steps.result = .success(DailyHealth(
+            reportDate: reportDate,
+            activityDate: try #require(calendar.date(from: DateComponents(year: 2026, month: 8, day: 30))),
+            steps: 500,
+            generatedAt: now
+        ))
+        let vault = MockVaultWriter()
+        let exporter = HealthExportManager(
+            healthProvider: steps,
+            vault: vault,
+            calendar: calendar,
+            locale: Locale(identifier: "en_US"),
+            now: { now }
+        )
+
+        await exporter.exportSelectedDate(reportDate)
+
+        #expect(vault.lastFileName == "2026-08-31.md")
+        #expect(vault.lastText?.contains("steps: 500") == true)
+        #expect(vault.lastText?.contains("- Check-in: No data") == true)
+        #expect(vault.lastText?.contains("energy_level:") == true)
+        #expect(vault.lastText?.contains("energy_level: 0") != true)
+        guard case .succeeded = exporter.state else {
+            Issue.record("没有身体感受时仍应导出健康数据")
+            return
+        }
+    }
+
+    @Test @MainActor func futureReportDateIsRejectedWithoutReadingHealth() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
+        let now = try #require(calendar.date(from: DateComponents(
+            year: 2026, month: 8, day: 31, hour: 8
+        )))
+        let future = try #require(calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))
+        let steps = MockHealthProvider()
+        let vault = MockVaultWriter()
+        let exporter = HealthExportManager(
+            healthProvider: steps,
+            vault: vault,
+            calendar: calendar,
+            locale: Locale(identifier: "en_US_POSIX"),
+            now: { now }
+        )
+
+        await exporter.exportSelectedDate(future)
+
+        #expect(steps.authCount == 0)
+        #expect(steps.fetchCount == 0)
+        #expect(vault.writeCount == 0)
+        guard case let .failed(message) = exporter.state else {
+            Issue.record("未来日期应被拒绝")
+            return
+        }
+        #expect(message.contains("未来"))
+    }
+
     @Test @MainActor func concurrentExportIsIgnoredWhileBusy() async throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "Asia/Shanghai"))
@@ -394,6 +544,7 @@ private final class MockHealthProvider: DailyHealthProviding {
     var fetchCount = 0
     var shouldYield = false
     var authError: Error?
+    var lastSnapshot: HealthTimeSnapshot?
     var result: Result<DailyHealth, Error> = .failure(HealthKitError.unavailable)
 
     func requestExportAuthorization() async throws {
@@ -405,7 +556,7 @@ private final class MockHealthProvider: DailyHealthProviding {
 
     func fetchDailyHealth(snapshot: HealthTimeSnapshot) async throws -> DailyHealth {
         fetchCount += 1
-        _ = snapshot.now
+        lastSnapshot = snapshot
         if shouldYield {
             await Task.yield()
         }

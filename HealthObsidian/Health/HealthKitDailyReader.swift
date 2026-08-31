@@ -96,7 +96,7 @@ final class HealthKitDailyReader {
             try await mostRecentSample(
                 .bodyMass,
                 unit: .gramUnit(with: .kilo),
-                end: snapshot.generatedAt
+                end: snapshot.weightQueryEnd
             )
         }
 

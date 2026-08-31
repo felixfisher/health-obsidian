@@ -72,6 +72,14 @@ nonisolated enum DailyHealthMarkdown {
             yamlValue("resting_heart_rate_measured_at", stamp(health.heart.restingHeartRateMeasuredAt)),
             yamlValue("body_weight_kg", decimal(health.body.weightKg)),
             yamlValue("body_weight_measured_at", stamp(health.body.measuredAt)),
+            yamlValue("energy_level", health.checkIn?.energyLevel.map(String.init)),
+            yamlQuoted("mood", health.checkIn?.mood?.rawValue),
+            yamlQuoted("discomfort", health.checkIn?.discomfort?.rawValue),
+            yamlQuoted("discomfort_note", health.checkIn?.discomfortNote),
+            yamlQuoted("alcohol", health.checkIn?.alcohol?.rawValue),
+            yamlValue("coffee_cups", health.checkIn?.coffeeCups.map(String.init)),
+            yamlQuoted("exercise_feeling", health.checkIn?.exerciseFeeling?.rawValue),
+            yamlQuoted("daily_note", health.checkIn?.dailyNote),
             yamlValue("sleep_start", stamp(health.sleep?.sleepStart)),
             yamlValue("sleep_end", stamp(health.sleep?.sleepEnd)),
             yamlValue("sleep_total_seconds", intDuration(health.sleep?.totalSleepSeconds)),
@@ -141,6 +149,7 @@ nonisolated enum DailyHealthMarkdown {
             - Weight: \(weightText(health.body, calendar: calendar, locale: locale))
             """
         )
+        sections.append(checkInSection(health.checkIn, locale: locale))
 
         if !health.warnings.isEmpty {
             let items = health.warnings.map { "- \($0)" }.joined(separator: "\n")
@@ -179,6 +188,47 @@ nonisolated enum DailyHealthMarkdown {
         - Awake: \(HealthValueNormalizer.hoursMinutes(sleep.awakeSeconds))
         - Unspecified: \(HealthValueNormalizer.hoursMinutes(sleep.unspecifiedSeconds))
         """
+    }
+
+    private static func checkInSection(_ checkIn: DailyCheckIn?, locale: Locale) -> String {
+        guard let checkIn, checkIn.hasRecordedContent else {
+            return """
+            ## Body Check-in
+
+            - Check-in: No data
+            """
+        }
+
+        return """
+        ## Body Check-in
+
+        - Energy: \(intText(checkIn.energyLevel, locale: locale))
+        - Mood: \(checkIn.mood?.markdownText ?? "No data")
+        - Discomfort: \(checkIn.discomfort?.markdownText ?? "No data")
+        - Discomfort note: \(singleLine(checkIn.discomfortNote))
+        - Alcohol: \(checkIn.alcohol?.markdownText ?? "No data")
+        - Coffee: \(coffeeText(checkIn.coffeeCups, locale: locale))
+        - Exercise feeling: \(checkIn.exerciseFeeling?.markdownText ?? "No data")
+        - Note: \(singleLine(checkIn.dailyNote))
+        """
+    }
+
+    private static func coffeeText(_ cups: Int?, locale: Locale) -> String {
+        guard let cups else {
+            return "No data"
+        }
+        let number = cups.formatted(.number.grouping(.automatic).locale(locale))
+        return cups == 1 ? "\(number) cup" : "\(number) cups"
+    }
+
+    private static func singleLine(_ value: String?) -> String {
+        guard let value, !value.isEmpty else {
+            return "No data"
+        }
+        return value
+            .replacingOccurrences(of: "\r\n", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
     }
 
     private static func yamlValue(_ key: String, _ value: String?) -> String {

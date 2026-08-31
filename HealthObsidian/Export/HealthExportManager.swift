@@ -30,6 +30,7 @@ final class HealthExportManager: ObservableObject {
 
     private let healthProvider: any DailyHealthProviding
     private let vault: any VaultWriting
+    private let checkInProvider: (any DailyCheckInProviding)?
     private let calendar: Calendar
     private let locale: Locale
     private let now: () -> Date
@@ -37,12 +38,14 @@ final class HealthExportManager: ObservableObject {
     init(
         healthProvider: any DailyHealthProviding,
         vault: any VaultWriting,
+        checkInProvider: (any DailyCheckInProviding)? = nil,
         calendar: Calendar = .autoupdatingCurrent,
         locale: Locale = .autoupdatingCurrent,
         now: @escaping () -> Date = { .now }
     ) {
         self.healthProvider = healthProvider
         self.vault = vault
+        self.checkInProvider = checkInProvider
         self.calendar = calendar
         self.locale = locale
         self.now = now
@@ -51,6 +54,7 @@ final class HealthExportManager: ObservableObject {
     convenience init(
         stepProvider: any DailyHealthProviding,
         vault: any VaultWriting,
+        checkInProvider: (any DailyCheckInProviding)? = nil,
         calendar: Calendar = .autoupdatingCurrent,
         locale: Locale = .autoupdatingCurrent,
         now: @escaping () -> Date = { .now }
@@ -58,6 +62,7 @@ final class HealthExportManager: ObservableObject {
         self.init(
             healthProvider: stepProvider,
             vault: vault,
+            checkInProvider: checkInProvider,
             calendar: calendar,
             locale: locale,
             now: now
@@ -65,6 +70,10 @@ final class HealthExportManager: ObservableObject {
     }
 
     func exportYesterday() async {
+        await exportSelectedDate(now())
+    }
+
+    func exportSelectedDate(_ reportDate: Date) async {
         guard !state.isBusy, !vault.isBusy else {
             return
         }
@@ -75,7 +84,16 @@ final class HealthExportManager: ObservableObject {
         }
 
         let capturedNow = now()
-        guard let snapshot = HealthTimeSnapshot.make(now: capturedNow, calendar: calendar) else {
+        if HealthDateRange.isFutureReportDate(reportDate, now: capturedNow, calendar: calendar) {
+            state = .failed(message: "不能导出未来日期的健康日报。")
+            return
+        }
+
+        guard let snapshot = HealthTimeSnapshot.make(
+            reportDate: reportDate,
+            now: capturedNow,
+            calendar: calendar
+        ) else {
             state = .failed(message: HealthKitError.dateRangeUnavailable.localizedDescription)
             return
         }
@@ -85,14 +103,21 @@ final class HealthExportManager: ObservableObject {
             try await healthProvider.requestExportAuthorization()
 
             state = .readingHealth
-            let health = try await healthProvider.fetchDailyHealth(snapshot: snapshot)
+            var health = try await healthProvider.fetchDailyHealth(snapshot: snapshot)
+            health.reportDate = snapshot.reportDate
+            health.activityDate = snapshot.activityDate
+            health.generatedAt = snapshot.generatedAt
+            health.checkIn = checkInProvider?.checkIn(
+                for: snapshot.reportDate,
+                calendar: snapshot.calendar
+            )
             let markdown = DailyHealthMarkdown.make(
                 health,
                 calendar: snapshot.calendar,
                 locale: locale
             )
             let fileName = DailyHealthMarkdown.fileName(
-                reportDate: health.reportDate,
+                reportDate: snapshot.reportDate,
                 calendar: snapshot.calendar
             )
 
