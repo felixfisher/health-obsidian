@@ -12,4 +12,9 @@ protocol VaultWriting: AnyObject {
     var folderUnavailabilityMessage: String? { get }
 
     func writeFile(text: String, fileName: String) async throws -> VaultWriteOutcome
+    func updateManagedNote(
+        relativePath: String,
+        yamlInterior: String?,
+        bodyInterior: String
+    ) async throws -> VaultWriteOutcome
 }

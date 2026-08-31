@@ -104,6 +104,33 @@ final class VaultManager: ObservableObject, VaultWriting {
     }
 
     func writeFile(text: String, fileName: String) async throws -> VaultWriteOutcome {
+        try await performVaultIO {
+            try VaultMarkdownWriter.write(
+                text: text,
+                fileName: fileName,
+                bookmarkData: $0
+            )
+        }
+    }
+
+    func updateManagedNote(
+        relativePath: String,
+        yamlInterior: String?,
+        bodyInterior: String
+    ) async throws -> VaultWriteOutcome {
+        try await performVaultIO {
+            try ManagedNoteWriter.write(
+                bookmarkData: $0,
+                relativePath: relativePath,
+                yamlInterior: yamlInterior,
+                bodyInterior: bodyInterior
+            )
+        }
+    }
+
+    private func performVaultIO(
+        _ work: @escaping @Sendable (Data?) throws -> VaultWriteOutcome
+    ) async throws -> VaultWriteOutcome {
         guard !isPerformingIO else {
             throw VaultError.writeFailed("正在写入，请稍后再试。")
         }
@@ -113,11 +140,7 @@ final class VaultManager: ObservableObject, VaultWriting {
 
         let bookmarkData = store.bookmarkData
         let outcome = try await Task.detached(priority: .userInitiated) {
-            try VaultMarkdownWriter.write(
-                text: text,
-                fileName: fileName,
-                bookmarkData: bookmarkData
-            )
+            try work(bookmarkData)
         }.value
 
         if let refreshedBookmarkData = outcome.refreshedBookmarkData {

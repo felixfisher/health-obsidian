@@ -114,7 +114,9 @@ struct DailyCheckInTests {
         #expect(!markdown.contains("alcohol: false"))
         #expect(!markdown.contains("alcohol: true"))
         #expect(markdown.contains("## Body Check-in"))
-        #expect(markdown.contains("- Check-in: No data"))
+        #expect(markdown.contains("- Energy: No data"))
+        #expect(markdown.contains("- Mood: No data"))
+        #expect(!markdown.contains("- Check-in: No data"))
         #expect(markdown.contains("## Body"))
         #expect(markdown.contains("- Weight: No data"))
     }

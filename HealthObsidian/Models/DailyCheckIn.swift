@@ -45,6 +45,10 @@ nonisolated struct DailyCheckIn: Codable, Equatable, Sendable {
             case .excellent: "Excellent"
             }
         }
+
+        func displayName(language: NoteLanguage) -> String {
+            language == .chinese ? chineseName : markdownText
+        }
     }
 
     nonisolated enum DiscomfortPresence: String, Codable, Equatable, Sendable, CaseIterable {
@@ -64,6 +68,10 @@ nonisolated struct DailyCheckIn: Codable, Equatable, Sendable {
             case .present: "Present"
             }
         }
+
+        func displayName(language: NoteLanguage) -> String {
+            language == .chinese ? chineseName : markdownText
+        }
     }
 
     nonisolated enum AlcoholIntake: String, Codable, Equatable, Sendable, CaseIterable {
@@ -82,6 +90,10 @@ nonisolated struct DailyCheckIn: Codable, Equatable, Sendable {
             case .no: "No"
             case .yes: "Yes"
             }
+        }
+
+        func displayName(language: NoteLanguage) -> String {
+            language == .chinese ? chineseName : markdownText
         }
     }
 
@@ -113,6 +125,10 @@ nonisolated struct DailyCheckIn: Codable, Equatable, Sendable {
             case .good: "Good"
             case .excellent: "Excellent"
             }
+        }
+
+        func displayName(language: NoteLanguage) -> String {
+            language == .chinese ? chineseName : markdownText
         }
     }
 

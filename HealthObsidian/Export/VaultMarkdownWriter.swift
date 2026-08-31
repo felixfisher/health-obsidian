@@ -8,7 +8,20 @@ import Foundation
 nonisolated struct VaultWriteOutcome: Sendable {
     let fileName: String
     let folderName: String
+    let relativePath: String
     let refreshedBookmarkData: Data?
+
+    init(
+        fileName: String,
+        folderName: String,
+        relativePath: String? = nil,
+        refreshedBookmarkData: Data?
+    ) {
+        self.fileName = fileName
+        self.folderName = folderName
+        self.relativePath = relativePath ?? fileName
+        self.refreshedBookmarkData = refreshedBookmarkData
+    }
 }
 
 typealias VaultTestWriteOutcome = VaultWriteOutcome

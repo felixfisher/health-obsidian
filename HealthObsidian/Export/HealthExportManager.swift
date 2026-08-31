@@ -13,7 +13,7 @@ final class HealthExportManager: ObservableObject {
         case requestingAuthorization
         case readingHealth
         case writing
-        case succeeded(fileName: String, exportedAt: Date, warnings: [String])
+        case succeeded(relativePath: String, exportedAt: Date, warnings: [String])
         case failed(message: String)
 
         var isBusy: Bool {
@@ -31,23 +31,23 @@ final class HealthExportManager: ObservableObject {
     private let healthProvider: any DailyHealthProviding
     private let vault: any VaultWriting
     private let checkInProvider: (any DailyCheckInProviding)?
+    private let settingsStore: NoteWriteSettingsStore
     private let calendar: Calendar
-    private let locale: Locale
     private let now: () -> Date
 
     init(
         healthProvider: any DailyHealthProviding,
         vault: any VaultWriting,
         checkInProvider: (any DailyCheckInProviding)? = nil,
+        settingsStore: NoteWriteSettingsStore,
         calendar: Calendar = .autoupdatingCurrent,
-        locale: Locale = .autoupdatingCurrent,
         now: @escaping () -> Date = { .now }
     ) {
         self.healthProvider = healthProvider
         self.vault = vault
         self.checkInProvider = checkInProvider
+        self.settingsStore = settingsStore
         self.calendar = calendar
-        self.locale = locale
         self.now = now
     }
 
@@ -55,16 +55,16 @@ final class HealthExportManager: ObservableObject {
         stepProvider: any DailyHealthProviding,
         vault: any VaultWriting,
         checkInProvider: (any DailyCheckInProviding)? = nil,
+        settingsStore: NoteWriteSettingsStore,
         calendar: Calendar = .autoupdatingCurrent,
-        locale: Locale = .autoupdatingCurrent,
         now: @escaping () -> Date = { .now }
     ) {
         self.init(
             healthProvider: stepProvider,
             vault: vault,
             checkInProvider: checkInProvider,
+            settingsStore: settingsStore,
             calendar: calendar,
-            locale: locale,
             now: now
         )
     }
@@ -99,6 +99,14 @@ final class HealthExportManager: ObservableObject {
         }
 
         do {
+            let settings = settingsStore.settings
+            try settings.validate(calendar: snapshot.calendar)
+            let resolved = try DailyNotePathResolver.resolve(
+                settings: settings,
+                date: snapshot.reportDate,
+                calendar: snapshot.calendar
+            )
+
             state = .requestingAuthorization
             try await healthProvider.requestExportAuthorization()
 
@@ -111,20 +119,20 @@ final class HealthExportManager: ObservableObject {
                 for: snapshot.reportDate,
                 calendar: snapshot.calendar
             )
-            let markdown = DailyHealthMarkdown.make(
+            let rendered = ManagedNoteRenderer.render(
                 health,
-                calendar: snapshot.calendar,
-                locale: locale
-            )
-            let fileName = DailyHealthMarkdown.fileName(
-                reportDate: snapshot.reportDate,
+                settings: settings,
                 calendar: snapshot.calendar
             )
 
             state = .writing
-            let outcome = try await vault.writeFile(text: markdown, fileName: fileName)
+            let outcome = try await vault.updateManagedNote(
+                relativePath: resolved.relativePath,
+                yamlInterior: settings.frontmatterEnabled ? rendered.yamlInterior : nil,
+                bodyInterior: rendered.bodyInterior
+            )
             state = .succeeded(
-                fileName: outcome.fileName,
+                relativePath: outcome.relativePath,
                 exportedAt: snapshot.generatedAt,
                 warnings: health.warnings
             )

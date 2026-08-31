@@ -29,17 +29,18 @@ nonisolated enum YAMLQuotedString {
         return escaped
     }
 
-    static func decimal(_ value: Double) -> String? {
+    static func decimal(_ value: Double, maximumFractionDigits: Int = 6) -> String? {
         guard value.isFinite, value >= 0 else {
             return nil
         }
 
+        let digits = min(max(maximumFractionDigits, 0), 16)
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = false
         formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 6
+        formatter.maximumFractionDigits = digits
         formatter.decimalSeparator = "."
         formatter.roundingMode = .halfEven
 

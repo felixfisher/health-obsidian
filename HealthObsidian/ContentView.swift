@@ -12,20 +12,24 @@ struct ContentView: View {
     @StateObject private var vault: VaultManager
     @StateObject private var exporter: HealthExportManager
     @StateObject private var checkInStore: DailyCheckInStore
+    @StateObject private var noteSettings: NoteWriteSettingsStore
     @State private var reportDate = Calendar.autoupdatingCurrent.startOfDay(for: .now)
 
     init() {
         let healthKit = HealthKitManager()
         let vault = VaultManager()
         let checkInStore = DailyCheckInStore()
+        let noteSettings = NoteWriteSettingsStore()
         _healthKit = StateObject(wrappedValue: healthKit)
         _vault = StateObject(wrappedValue: vault)
         _checkInStore = StateObject(wrappedValue: checkInStore)
+        _noteSettings = StateObject(wrappedValue: noteSettings)
         _exporter = StateObject(
             wrappedValue: HealthExportManager(
                 stepProvider: healthKit,
                 vault: vault,
-                checkInProvider: checkInStore
+                checkInProvider: checkInStore,
+                settingsStore: noteSettings
             )
         )
     }
@@ -36,6 +40,7 @@ struct ContentView: View {
                 healthKit: healthKit,
                 vault: vault,
                 exporter: exporter,
+                settingsStore: noteSettings,
                 reportDate: $reportDate
             )
             .tabItem {
