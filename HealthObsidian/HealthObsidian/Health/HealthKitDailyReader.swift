@@ -31,6 +31,7 @@ final class HealthKitDailyReader {
     func readDailyHealth(snapshot: HealthTimeSnapshot) async -> DailyHealth {
         var warnings: [String] = []
         let activityPredicate = predicate(for: snapshot.activityInterval, strict: true)
+        let sleepPredicate = predicate(for: snapshot.sleepInterval, strict: false)
 
         let steps = await metric("steps", warnings: &warnings) {
             try await cumulativeCount(.stepCount, predicate: activityPredicate)
@@ -43,6 +44,22 @@ final class HealthKitDailyReader {
                 predicate: activityPredicate
             )
         }.flatMap { HealthValueNormalizer.rounded($0, scale: 3) }
+
+        let activeEnergy = await metric("active_energy", warnings: &warnings) {
+            try await cumulativeSum(
+                .activeEnergyBurned,
+                unit: .kilocalorie(),
+                predicate: activityPredicate
+            )
+        }.flatMap(HealthValueNormalizer.kilocalories)
+
+        let exerciseMinutes = await metric("exercise_minutes", warnings: &warnings) {
+            try await cumulativeSum(
+                .appleExerciseTime,
+                unit: .minute(),
+                predicate: activityPredicate
+            )
+        }.flatMap(HealthValueNormalizer.exerciseMinutes)
 
         let restingEnergy = await metric("resting_energy", warnings: &warnings) {
             try await cumulativeSum(
@@ -92,6 +109,48 @@ final class HealthKitDailyReader {
             )
         }
 
+        // Prefer overnight/sleep HRV (Athlytic-style morning readiness), fall back to full activity day.
+        let hrvMs = await metric("hrv", warnings: &warnings) {
+            let unit = HKUnit.secondUnit(with: .milli)
+            if let sleepHRV = try await average(.heartRateVariabilitySDNN, unit: unit, predicate: sleepPredicate) {
+                return sleepHRV
+            }
+            return try await average(.heartRateVariabilitySDNN, unit: unit, predicate: activityPredicate)
+        }.flatMap(HealthValueNormalizer.hrvMilliseconds)
+
+        let vo2Unit = Self.vo2MaxUnit
+        let vo2Max = await metric("vo2_max", warnings: &warnings) {
+            let inActivity = try await mostRecentQuantity(
+                .vo2Max,
+                unit: vo2Unit,
+                predicate: activityPredicate
+            )
+            if inActivity.value != nil {
+                return inActivity
+            }
+            return try await mostRecentSample(
+                .vo2Max,
+                unit: vo2Unit,
+                end: snapshot.weightQueryEnd
+            )
+        }
+
+        let respiratoryRate = await metric("respiratory_rate", warnings: &warnings) {
+            let unit = HKUnit.count().unitDivided(by: .minute())
+            if let sleepResp = try await average(.respiratoryRate, unit: unit, predicate: sleepPredicate) {
+                return sleepResp
+            }
+            return try await average(.respiratoryRate, unit: unit, predicate: activityPredicate)
+        }.flatMap(HealthValueNormalizer.respiratoryRate)
+
+        let bloodOxygen = await metric("blood_oxygen", warnings: &warnings) {
+            let unit = HKUnit.percent()
+            if let sleepSpO2 = try await average(.oxygenSaturation, unit: unit, predicate: sleepPredicate) {
+                return sleepSpO2
+            }
+            return try await average(.oxygenSaturation, unit: unit, predicate: activityPredicate)
+        }.flatMap(HealthValueNormalizer.bloodOxygenPercent(fromFraction:))
+
         let weight = await metric("body_weight", warnings: &warnings) {
             try await mostRecentSample(
                 .bodyMass,
@@ -104,13 +163,15 @@ final class HealthKitDailyReader {
             try await sleepSummary(in: snapshot.sleepInterval)
         }
 
-        return DailyHealth(
+        var health = DailyHealth(
             reportDate: snapshot.reportDate,
             activityDate: snapshot.activityDate,
             generatedAt: snapshot.generatedAt,
             activity: ActivitySummary(
                 steps: steps,
                 walkingRunningDistanceKm: distanceKm,
+                activeEnergyKcal: activeEnergy,
+                exerciseMinutes: exerciseMinutes,
                 restingEnergyKcal: restingEnergy,
                 flightsClimbed: flights
             ),
@@ -123,7 +184,12 @@ final class HealthKitDailyReader {
                 heartRateAvgBpm: heartRate?.avg,
                 heartRateMaxBpm: heartRate?.max,
                 restingHeartRateBpm: restingHR?.value.flatMap(HealthValueNormalizer.heartRateBPM),
-                restingHeartRateMeasuredAt: restingHR?.value == nil ? nil : restingHR?.measuredAt
+                restingHeartRateMeasuredAt: restingHR?.value == nil ? nil : restingHR?.measuredAt,
+                hrvMs: hrvMs,
+                vo2Max: vo2Max?.value.flatMap(HealthValueNormalizer.vo2Max),
+                vo2MaxMeasuredAt: vo2Max?.value == nil ? nil : vo2Max?.measuredAt,
+                respiratoryRateRpm: respiratoryRate,
+                bloodOxygenPct: bloodOxygen
             ),
             hearing: HearingSummary(
                 headphoneAudioExposureDb: headphoneDb
@@ -135,6 +201,12 @@ final class HealthKitDailyReader {
             ),
             warnings: warnings
         )
+
+        let baseline = await readBaselineContext(snapshot: snapshot, currentSleep: health.sleep)
+        let analysis = HealthAnalyticsEngine.analyze(health: health, baseline: baseline)
+        health.analysis = analysis.hasAnyMetric ? analysis : nil
+
+        return health
     }
 
     func fetchStepCount(in interval: DateInterval) async throws -> Double? {
@@ -142,6 +214,164 @@ final class HealthKitDailyReader {
             .stepCount,
             predicate: predicate(for: interval, strict: true)
         )
+    }
+
+    // MARK: - 60-Day Personal Rolling Baseline & 7-Day Sleep Debt
+
+    private func readBaselineContext(
+        snapshot: HealthTimeSnapshot,
+        currentSleep: SleepSummary?
+    ) async -> HealthBaselineContext {
+        let calendar = snapshot.calendar
+        let windowDays = HealthBaselineContext.defaultWindowDays
+        let baselineEnd = snapshot.activityDate
+        let baselineStart = calendar.date(byAdding: .day, value: -windowDays, to: baselineEnd) ?? baselineEnd
+
+        let hrvDaily = (try? await dailyStatistics(
+            .heartRateVariabilitySDNN,
+            unit: HKUnit.secondUnit(with: .milli),
+            options: .discreteAverage,
+            start: baselineStart,
+            end: baselineEnd,
+            calendar: calendar
+        )) ?? []
+
+        let rhrDaily = (try? await dailyStatistics(
+            .restingHeartRate,
+            unit: HKUnit.count().unitDivided(by: .minute()),
+            options: .discreteAverage,
+            start: baselineStart,
+            end: baselineEnd,
+            calendar: calendar
+        )) ?? []
+
+        let activeEnergyDaily = (try? await dailyStatistics(
+            .activeEnergyBurned,
+            unit: .kilocalorie(),
+            options: .cumulativeSum,
+            start: baselineStart,
+            end: baselineEnd,
+            calendar: calendar
+        )) ?? []
+
+        let recentSleep = await recentSleepDurations(
+            endingAtReportDate: snapshot.reportDate,
+            days: 7,
+            currentSleep: currentSleep,
+            calendar: calendar
+        )
+
+        return HealthBaselineContext(
+            hrvBaseline: HealthAnalyticsEngine.baselineStats(from: hrvDaily, windowDays: windowDays),
+            restingHeartRateBaseline: HealthAnalyticsEngine.baselineStats(from: rhrDaily, windowDays: windowDays),
+            activeEnergyBaseline: HealthAnalyticsEngine.baselineStats(from: activeEnergyDaily, windowDays: windowDays),
+            sleepDurationBaselineSeconds: HealthAnalyticsEngine.baselineStats(from: recentSleep, windowDays: 7),
+            recentSleepDurationsSeconds: recentSleep,
+            sleepTargetSeconds: snapshot.sleepTargetSeconds
+        )
+    }
+
+    private func dailyStatistics(
+        _ identifier: HKQuantityTypeIdentifier,
+        unit: HKUnit,
+        options: HKStatisticsOptions,
+        start: Date,
+        end: Date,
+        calendar: Calendar
+    ) async throws -> [Double] {
+        guard end > start else {
+            return []
+        }
+        let type = try quantityType(identifier)
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        let interval = DateComponents(day: 1)
+
+        return try await withCheckedThrowingContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: options,
+                anchorDate: start,
+                intervalComponents: interval
+            )
+            query.initialResultsHandler = { _, collection, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                guard let collection else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                var values: [Double] = []
+                let lastDayStart = calendar.date(byAdding: .second, value: -1, to: end) ?? end
+                collection.enumerateStatistics(from: start, to: lastDayStart) { stats, _ in
+                    let quantity: HKQuantity?
+                    if options.contains(.cumulativeSum) {
+                        quantity = stats.sumQuantity()
+                    } else {
+                        quantity = stats.averageQuantity()
+                    }
+                    if let raw = quantity?.doubleValue(for: unit), raw.isFinite, raw > 0 {
+                        values.append(raw)
+                    }
+                }
+                continuation.resume(returning: values)
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    private func recentSleepDurations(
+        endingAtReportDate reportDate: Date,
+        days: Int,
+        currentSleep: SleepSummary?,
+        calendar: Calendar
+    ) async -> [TimeInterval] {
+        guard days > 0,
+              let earliestReportDate = calendar.date(byAdding: .day, value: -(days - 1), to: reportDate),
+              let firstWindow = HealthDateRange.sleepWindow(forReportDate: earliestReportDate, calendar: calendar),
+              let lastWindow = HealthDateRange.sleepWindow(forReportDate: reportDate, calendar: calendar)
+        else {
+            if let total = currentSleep?.totalSleepSeconds, total > 0 {
+                return [total]
+            }
+            return []
+        }
+
+        let wideInterval = DateInterval(start: firstWindow.start, end: lastWindow.end)
+        guard let inputs = try? await sleepSampleInputs(in: wideInterval) else {
+            if let total = currentSleep?.totalSleepSeconds, total > 0 {
+                return [total]
+            }
+            return []
+        }
+
+        var durations: [TimeInterval] = []
+        for offset in stride(from: -(days - 1), through: 0, by: 1) {
+            guard let targetDate = calendar.date(byAdding: .day, value: offset, to: reportDate),
+                  let window = HealthDateRange.sleepWindow(forReportDate: targetDate, calendar: calendar)
+            else {
+                continue
+            }
+            if offset == 0, let currentTotal = currentSleep?.totalSleepSeconds, currentTotal > 0 {
+                durations.append(currentTotal)
+                continue
+            }
+            let summary = SleepAggregator.summarize(samples: inputs, window: window)
+            if let total = summary?.totalSleepSeconds, total > 0 {
+                durations.append(total)
+            }
+        }
+        return durations
+    }
+
+    // MARK: - Metric Query Helpers
+
+    private static var vo2MaxUnit: HKUnit {
+        HKUnit.literUnit(with: .milli)
+            .unitDivided(by: HKUnit.gramUnit(with: .kilo))
+            .unitDivided(by: HKUnit.minute())
     }
 
     private func metric<T>(
@@ -254,6 +484,11 @@ final class HealthKitDailyReader {
     }
 
     private func sleepSummary(in window: DateInterval) async throws -> SleepSummary? {
+        let inputs = try await sleepSampleInputs(in: window)
+        return SleepAggregator.summarize(samples: inputs, window: window)
+    }
+
+    private func sleepSampleInputs(in window: DateInterval) async throws -> [SleepSampleInput] {
         guard let sleepType = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else {
             throw HealthKitError.metricUnavailable("sleep")
         }
@@ -281,7 +516,7 @@ final class HealthKitDailyReader {
             healthStore.execute(query)
         }
 
-        let inputs: [SleepSampleInput] = samples.compactMap { sample in
+        return samples.compactMap { sample in
             guard let category = sample as? HKCategorySample,
                   let stage = SleepStage(healthKitValue: category.value)
             else {
@@ -304,8 +539,6 @@ final class HealthKitDailyReader {
                 isAppleWatch: AppleWatchSourceDetector.isAppleWatch(identity)
             )
         }
-
-        return SleepAggregator.summarize(samples: inputs, window: window)
     }
 
     private func statistics(

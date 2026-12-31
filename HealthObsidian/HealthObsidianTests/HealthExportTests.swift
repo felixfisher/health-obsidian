@@ -270,6 +270,8 @@ struct HealthExportTests {
                 activity: ActivitySummary(
                     steps: 11_243,
                     walkingRunningDistanceKm: 8.13,
+                    activeEnergyKcal: 642.5,
+                    exerciseMinutes: 52,
                     restingEnergyKcal: 711.2,
                     flightsClimbed: 12
                 ),
@@ -282,7 +284,12 @@ struct HealthExportTests {
                     heartRateAvgBpm: 62.5,
                     heartRateMaxBpm: 148,
                     restingHeartRateBpm: 58,
-                    restingHeartRateMeasuredAt: generatedAt
+                    restingHeartRateMeasuredAt: generatedAt,
+                    hrvMs: 65.0,
+                    vo2Max: 46.2,
+                    vo2MaxMeasuredAt: measuredAt,
+                    respiratoryRateRpm: 14.2,
+                    bloodOxygenPct: 98.4
                 ),
                 hearing: HearingSummary(headphoneAudioExposureDb: 68.4),
                 sleep: SleepSummary(
@@ -304,6 +311,8 @@ struct HealthExportTests {
         )
 
         #expect(markdown.contains("walking_running_distance_km: 8.13"))
+        #expect(markdown.contains("active_energy_kcal: 642.5"))
+        #expect(markdown.contains("exercise_minutes: 52"))
         #expect(markdown.contains("resting_energy_kcal: 711.2"))
         #expect(markdown.contains("flights_climbed: 12"))
         #expect(markdown.contains("walking_step_length_cm: 72"))
@@ -313,19 +322,24 @@ struct HealthExportTests {
         #expect(markdown.contains("heart_rate_avg_bpm: 62.5"))
         #expect(markdown.contains("heart_rate_max_bpm: 148"))
         #expect(markdown.contains("resting_heart_rate_bpm: 58"))
+        #expect(markdown.contains("hrv_ms: 65"))
+        #expect(markdown.contains("vo2_max: 46.2"))
+        #expect(markdown.contains("respiratory_rate_rpm: 14.2"))
+        #expect(markdown.contains("blood_oxygen_pct: 98.4"))
         #expect(markdown.contains("body_weight_kg: 70.12"))
         #expect(markdown.contains("sleep_total_seconds: 26400"))
         #expect(markdown.contains("sleep_source: \"Watch6,4\""))
         #expect(markdown.contains("warnings:"))
         #expect(markdown.contains("- \"heart_rate: 查询失败\""))
+        #expect(markdown.contains("## Health Analysis"))
         #expect(markdown.contains("## Activity"))
         #expect(markdown.contains("## Mobility"))
         #expect(markdown.contains("## Heart"))
         #expect(markdown.contains("## Hearing"))
         #expect(markdown.contains("## Sleep"))
         #expect(markdown.contains("## Body"))
-        #expect(markdown.contains("Resting Energy"))
-        #expect(!markdown.contains("Active Energy"))
+        #expect(markdown.contains("- Active Energy: 642.5 kcal"))
+        #expect(markdown.contains("- Resting Energy: 711.2 kcal"))
     }
 
     @Test @MainActor func exportPartialMetricFailureStillWrites() async throws {
@@ -383,7 +397,7 @@ struct HealthExportTests {
                 dayKey: "2026-08-31",
                 energyLevel: 4,
                 mood: .good,
-                discomfort: .none,
+                discomfort: DailyCheckIn.DiscomfortPresence.none,
                 alcohol: .no,
                 coffeeCups: 1,
                 exerciseFeeling: .excellent,

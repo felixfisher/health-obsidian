@@ -88,12 +88,51 @@ nonisolated enum HealthValueNormalizer {
         rounded(value, scale: 1)
     }
 
+    static func exerciseMinutes(_ value: Double) -> Double? {
+        guard let valid = rounded(value, scale: 1), valid <= 1_440 else {
+            return nil
+        }
+        return valid
+    }
+
     static func decibels(_ value: Double) -> Double? {
         rounded(value, scale: 1)
     }
 
     static func heartRateBPM(_ value: Double) -> Double? {
         guard let valid = rounded(value, scale: 1), valid > 0, valid < 400 else {
+            return nil
+        }
+        return valid
+    }
+
+    static func hrvMilliseconds(_ value: Double) -> Double? {
+        guard let valid = rounded(value, scale: 1), valid > 0, valid < 500 else {
+            return nil
+        }
+        return valid
+    }
+
+    static func vo2Max(_ value: Double) -> Double? {
+        guard let valid = rounded(value, scale: 1), valid > 0, valid < 120 else {
+            return nil
+        }
+        return valid
+    }
+
+    static func respiratoryRate(_ value: Double) -> Double? {
+        guard let valid = rounded(value, scale: 1), valid > 0, valid < 80 else {
+            return nil
+        }
+        return valid
+    }
+
+    static func bloodOxygenPercent(fromFraction fraction: Double) -> Double? {
+        guard let validFraction = nonNegativeFinite(fraction) else {
+            return nil
+        }
+        let percentage = validFraction <= 1.0 ? validFraction * 100.0 : validFraction
+        guard let valid = rounded(percentage, scale: 1), valid >= 50, valid <= 100 else {
             return nil
         }
         return valid

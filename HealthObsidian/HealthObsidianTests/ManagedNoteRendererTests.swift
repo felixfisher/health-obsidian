@@ -98,4 +98,27 @@ struct ManagedNoteRendererTests {
         #expect(chinese.bodyInterior.contains("- 咖啡: 1 杯"))
         #expect(chinese.yamlInterior.contains("mood: \"good\""))
     }
+
+    @Test func rendersAthlyticStyleAnalysisMetricsAndInsightsInBothLanguages() throws {
+        let calendar = try NoteWriteTestSupport.shanghaiCalendar()
+        let health = ManagedNoteRenderer.sampleHealth(calendar: calendar)
+
+        let chinese = ManagedNoteRenderer.render(health, settings: .default(language: .chinese), calendar: calendar)
+        #expect(chinese.yamlInterior.contains("recovery_score:"))
+        #expect(chinese.yamlInterior.contains("exertion_score:"))
+        #expect(chinese.yamlInterior.contains("target_exertion_min:"))
+        #expect(chinese.yamlInterior.contains("sleep_score:"))
+        #expect(chinese.yamlInterior.contains("body_battery:"))
+        #expect(chinese.yamlInterior.contains("hrv_baseline_ms: 58.2"))
+        #expect(chinese.bodyInterior.contains("## 健康分析"))
+        #expect(chinese.bodyInterior.contains("- 恢复度:"))
+        #expect(chinese.bodyInterior.contains("- 运动负荷:"))
+        #expect(chinese.bodyInterior.contains("- 洞察建议:"))
+
+        let english = ManagedNoteRenderer.render(health, settings: .default(language: .english), calendar: calendar)
+        #expect(english.bodyInterior.contains("## Health Analysis"))
+        #expect(english.bodyInterior.contains("- Recovery:"))
+        #expect(english.bodyInterior.contains("- Exertion:"))
+        #expect(english.bodyInterior.contains("- Insights:"))
+    }
 }

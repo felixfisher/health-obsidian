@@ -135,6 +135,8 @@ final class HealthKitManager: ObservableObject, YesterdayStepProviding, DailyHea
         let quantityIdentifiers: [HKQuantityTypeIdentifier] = [
             .stepCount,
             .distanceWalkingRunning,
+            .activeEnergyBurned,
+            .appleExerciseTime,
             .basalEnergyBurned,
             .flightsClimbed,
             .walkingStepLength,
@@ -142,6 +144,10 @@ final class HealthKitManager: ObservableObject, YesterdayStepProviding, DailyHea
             .headphoneAudioExposure,
             .heartRate,
             .restingHeartRate,
+            .heartRateVariabilitySDNN,
+            .vo2Max,
+            .respiratoryRate,
+            .oxygenSaturation,
             .bodyMass
         ]
         var types = Set<HKObjectType>()

@@ -98,7 +98,7 @@ struct HealthExportView: View {
             Text("更新 Daily Note 里的健康区块")
                 .font(.title2.bold())
 
-            Text("读取所选日期前一天的活动、步行、睡眠、心率、听力和体重，连同当天的身体感受，只更新 App 自己的受管 YAML 和正文区块。日记、待办和其他属性会保留。")
+            Text("读取所选日期前一天的活动、锻炼、步行、睡眠、心率、HRV、VO₂ Max、听力和体重，生成恢复度/负荷/睡眠分析，连同当天身体感受，只更新 App 自己的受管 YAML 和正文区块。日记、待办和其他属性会保留。")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -319,7 +319,7 @@ struct HealthExportView: View {
                 "当前日报日期是 \(ChineseDateFormatter.longDate(reportDate))。将更新受管健康区块，而不是覆盖整篇文件。"
             }
         case .requestingAuthorization:
-            "请在系统页面允许读取活动、睡眠、心率、听力和体重。"
+            "请在系统页面允许读取活动、锻炼、睡眠、心率、HRV、VO₂ Max、呼吸、血氧、听力和体重。"
         case .readingHealth:
             "正在从 Apple Health 读取所选日期的健康数据。某一项没有数据时，其他指标仍会导出。"
         case .writing:

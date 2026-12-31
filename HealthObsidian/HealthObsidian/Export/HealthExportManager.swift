@@ -32,6 +32,7 @@ final class HealthExportManager: ObservableObject {
     private let vault: any VaultWriting
     private let checkInProvider: (any DailyCheckInProviding)?
     private let settingsStore: NoteWriteSettingsStore
+    private let historyStore: HealthAnalysisHistoryStore?
     private let calendar: Calendar
     private let now: () -> Date
 
@@ -40,6 +41,7 @@ final class HealthExportManager: ObservableObject {
         vault: any VaultWriting,
         checkInProvider: (any DailyCheckInProviding)? = nil,
         settingsStore: NoteWriteSettingsStore,
+        historyStore: HealthAnalysisHistoryStore? = nil,
         calendar: Calendar = .autoupdatingCurrent,
         now: @escaping () -> Date = { .now }
     ) {
@@ -47,6 +49,7 @@ final class HealthExportManager: ObservableObject {
         self.vault = vault
         self.checkInProvider = checkInProvider
         self.settingsStore = settingsStore
+        self.historyStore = historyStore
         self.calendar = calendar
         self.now = now
     }
@@ -56,6 +59,7 @@ final class HealthExportManager: ObservableObject {
         vault: any VaultWriting,
         checkInProvider: (any DailyCheckInProviding)? = nil,
         settingsStore: NoteWriteSettingsStore,
+        historyStore: HealthAnalysisHistoryStore? = nil,
         calendar: Calendar = .autoupdatingCurrent,
         now: @escaping () -> Date = { .now }
     ) {
@@ -64,6 +68,7 @@ final class HealthExportManager: ObservableObject {
             vault: vault,
             checkInProvider: checkInProvider,
             settingsStore: settingsStore,
+            historyStore: historyStore,
             calendar: calendar,
             now: now
         )
@@ -89,10 +94,12 @@ final class HealthExportManager: ObservableObject {
             return
         }
 
+        let sleepTarget = historyStore?.sleepTargetSeconds ?? HealthBaselineContext.defaultSleepTargetSeconds
         guard let snapshot = HealthTimeSnapshot.make(
             reportDate: reportDate,
             now: capturedNow,
-            calendar: calendar
+            calendar: calendar,
+            sleepTargetSeconds: sleepTarget
         ) else {
             state = .failed(message: HealthKitError.dateRangeUnavailable.localizedDescription)
             return
@@ -119,6 +126,14 @@ final class HealthExportManager: ObservableObject {
                 for: snapshot.reportDate,
                 calendar: snapshot.calendar
             )
+            if health.analysis == nil {
+                let fallback = HealthAnalyticsEngine.analyze(
+                    health: health,
+                    baseline: HealthBaselineContext(sleepTargetSeconds: snapshot.sleepTargetSeconds)
+                )
+                health.analysis = fallback.hasAnyMetric ? fallback : nil
+            }
+            historyStore?.record(health: health, calendar: snapshot.calendar)
             let rendered = ManagedNoteRenderer.render(
                 health,
                 settings: settings,

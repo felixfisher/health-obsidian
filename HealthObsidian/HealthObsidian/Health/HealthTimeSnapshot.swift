@@ -13,14 +13,29 @@ nonisolated struct HealthTimeSnapshot: Equatable, Sendable {
     var reportDate: Date
     var activityDate: Date
     var weightQueryEnd: Date
+    var sleepTargetSeconds: TimeInterval
 
     var generatedAt: Date { now }
 
-    static func make(now: Date, calendar: Calendar) -> HealthTimeSnapshot? {
-        make(reportDate: calendar.startOfDay(for: now), now: now, calendar: calendar)
+    static func make(
+        now: Date,
+        calendar: Calendar,
+        sleepTargetSeconds: TimeInterval = HealthBaselineContext.defaultSleepTargetSeconds
+    ) -> HealthTimeSnapshot? {
+        make(
+            reportDate: calendar.startOfDay(for: now),
+            now: now,
+            calendar: calendar,
+            sleepTargetSeconds: sleepTargetSeconds
+        )
     }
 
-    static func make(reportDate: Date, now: Date, calendar: Calendar) -> HealthTimeSnapshot? {
+    static func make(
+        reportDate: Date,
+        now: Date,
+        calendar: Calendar,
+        sleepTargetSeconds: TimeInterval = HealthBaselineContext.defaultSleepTargetSeconds
+    ) -> HealthTimeSnapshot? {
         let reportDay = calendar.startOfDay(for: reportDate)
         let today = calendar.startOfDay(for: now)
         guard reportDay <= today else {
@@ -50,7 +65,8 @@ nonisolated struct HealthTimeSnapshot: Equatable, Sendable {
             sleepInterval: sleepInterval,
             reportDate: reportDay,
             activityDate: activityInterval.start,
-            weightQueryEnd: weightQueryEnd
+            weightQueryEnd: weightQueryEnd,
+            sleepTargetSeconds: sleepTargetSeconds
         )
     }
 }

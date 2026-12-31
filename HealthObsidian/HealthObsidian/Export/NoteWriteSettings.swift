@@ -59,7 +59,7 @@ nonisolated struct MetricWriteSettings: Codable, Equatable, Sendable {
 }
 
 nonisolated struct NoteWriteSettings: Codable, Equatable, Sendable {
-    static let currentSchemaVersion = 1
+    static let currentSchemaVersion = 2
     static let defaultDirectoryTemplate = "Daily/{yyyy}/{MM}"
     static let defaultFileNameTemplate = "{yyyy}-{MM}-{dd}.md"
     static let previewDateComponents = DateComponents(year: 2026, month: 8, day: 31)
@@ -85,6 +85,55 @@ nonisolated struct NoteWriteSettings: Codable, Equatable, Sendable {
     }
 
     static func defaultBodyTemplate(for language: NoteLanguage) -> String {
+        switch language {
+        case .english:
+            """
+            # Health · {{date}}
+
+            {{analysis}}
+
+            {{activity}}
+
+            {{mobility}}
+
+            {{heart}}
+
+            {{hearing}}
+
+            {{sleep}}
+
+            {{body}}
+
+            {{check_in}}
+
+            {{warnings}}
+            """
+        case .chinese:
+            """
+            # 健康 · {{date}}
+
+            {{analysis}}
+
+            {{activity}}
+
+            {{mobility}}
+
+            {{heart}}
+
+            {{hearing}}
+
+            {{sleep}}
+
+            {{body}}
+
+            {{check_in}}
+
+            {{warnings}}
+            """
+        }
+    }
+
+    static func legacyV1DefaultBodyTemplate(for language: NoteLanguage) -> String {
         switch language {
         case .english:
             """
@@ -149,7 +198,9 @@ nonisolated struct NoteWriteSettings: Codable, Equatable, Sendable {
 
     func applyingLanguage(_ newLanguage: NoteLanguage) -> NoteWriteSettings {
         var copy = self
-        if copy.bodyTemplate == Self.defaultBodyTemplate(for: copy.language) {
+        if copy.bodyTemplate == Self.defaultBodyTemplate(for: copy.language)
+            || copy.bodyTemplate == Self.legacyV1DefaultBodyTemplate(for: copy.language)
+        {
             copy.bodyTemplate = Self.defaultBodyTemplate(for: newLanguage)
         }
         copy.language = newLanguage
@@ -202,15 +253,21 @@ nonisolated struct NoteWriteSettings: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        let decodedVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
+        schemaVersion = max(decodedVersion, Self.currentSchemaVersion)
         relativeDirectoryTemplate = try container.decodeIfPresent(String.self, forKey: .relativeDirectoryTemplate)
             ?? Self.defaultDirectoryTemplate
         fileNameTemplate = try container.decodeIfPresent(String.self, forKey: .fileNameTemplate)
             ?? Self.defaultFileNameTemplate
         language = try container.decodeIfPresent(NoteLanguage.self, forKey: .language) ?? .chinese
         frontmatterEnabled = try container.decodeIfPresent(Bool.self, forKey: .frontmatterEnabled) ?? true
-        bodyTemplate = try container.decodeIfPresent(String.self, forKey: .bodyTemplate)
+        let decodedTemplate = try container.decodeIfPresent(String.self, forKey: .bodyTemplate)
             ?? Self.defaultBodyTemplate(for: language)
+        if decodedVersion < 2 && decodedTemplate == Self.legacyV1DefaultBodyTemplate(for: language) {
+            bodyTemplate = Self.defaultBodyTemplate(for: language)
+        } else {
+            bodyTemplate = decodedTemplate
+        }
         let storedMetrics = try container.decodeIfPresent([MetricWriteSettings].self, forKey: .metrics) ?? []
         metrics = Self.mergeMetrics(storedMetrics)
     }
@@ -286,6 +343,7 @@ nonisolated enum NoteBodyTemplate {
         "date",
         "activity_date",
         "generated_at",
+        "analysis",
         "activity",
         "mobility",
         "heart",

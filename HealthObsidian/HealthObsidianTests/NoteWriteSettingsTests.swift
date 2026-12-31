@@ -124,5 +124,42 @@ struct NoteWriteSettingsTests {
         #expect(decoded.metric(.bodyWeight).decimalPlaces == 2)
         #expect(decoded.metric(.bodyWeight).yamlKey == "weight")
         #expect(decoded.metric(.steps).yamlKey == "steps")
+        #expect(decoded.metric(.recoveryScore).yamlKey == "recovery_score")
+        #expect(decoded.metric(.hrv).yamlKey == "hrv_ms")
+    }
+
+    @Test func migratesLegacyV1DefaultTemplateToIncludeAnalysisWithoutTouchingCustomTemplates() throws {
+        let legacyDefault = NoteWriteSettings.legacyV1DefaultBodyTemplate(for: .chinese)
+            .replacingOccurrences(of: "\n", with: "\\n")
+        let v1DefaultPayload = """
+        {
+          "schemaVersion": 1,
+          "relativeDirectoryTemplate": "Daily/{yyyy}/{MM}",
+          "fileNameTemplate": "{yyyy}-{MM}-{dd}.md",
+          "language": "chinese",
+          "frontmatterEnabled": true,
+          "bodyTemplate": "\(legacyDefault)",
+          "metrics": []
+        }
+        """.data(using: .utf8)!
+
+        let migrated = try JSONDecoder().decode(NoteWriteSettings.self, from: v1DefaultPayload)
+        #expect(migrated.schemaVersion == NoteWriteSettings.currentSchemaVersion)
+        #expect(migrated.bodyTemplate.contains("{{analysis}}"))
+
+        let customPayload = """
+        {
+          "schemaVersion": 1,
+          "relativeDirectoryTemplate": "Daily/{yyyy}/{MM}",
+          "fileNameTemplate": "{yyyy}-{MM}-{dd}.md",
+          "language": "chinese",
+          "frontmatterEnabled": true,
+          "bodyTemplate": "# 我的自定义模板 {{date}}\\n\\n{{activity}}",
+          "metrics": []
+        }
+        """.data(using: .utf8)!
+
+        let preserved = try JSONDecoder().decode(NoteWriteSettings.self, from: customPayload)
+        #expect(preserved.bodyTemplate == "# 我的自定义模板 {{date}}\n\n{{activity}}")
     }
 }

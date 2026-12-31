@@ -35,6 +35,7 @@ nonisolated enum ManagedNoteRenderer {
             "date": date,
             "activity_date": activityDate,
             "generated_at": generatedDisplay,
+            "analysis": section(.analysis, health: health, settings: settings, language: language, locale: locale, calendar: calendar, activityDate: activityDate),
             "activity": section(.activity, health: health, settings: settings, language: language, locale: locale, calendar: calendar, activityDate: activityDate),
             "mobility": section(.mobility, health: health, settings: settings, language: language, locale: locale, calendar: calendar, activityDate: activityDate),
             "heart": section(.heart, health: health, settings: settings, language: language, locale: locale, calendar: calendar, activityDate: activityDate),
@@ -59,13 +60,15 @@ nonisolated enum ManagedNoteRenderer {
         let sleepEnd = calendar.date(from: DateComponents(year: 2026, month: 8, day: 31, hour: 6, minute: 40))
         let measuredAt = calendar.date(from: DateComponents(year: 2026, month: 8, day: 30, hour: 7, minute: 0))
 
-        return DailyHealth(
+        var health = DailyHealth(
             reportDate: reportDate,
             activityDate: activityDate,
             generatedAt: generatedAt,
             activity: ActivitySummary(
                 steps: 11_243,
                 walkingRunningDistanceKm: 8.13,
+                activeEnergyKcal: 642.5,
+                exerciseMinutes: 52,
                 restingEnergyKcal: 711.2,
                 flightsClimbed: 12
             ),
@@ -78,7 +81,12 @@ nonisolated enum ManagedNoteRenderer {
                 heartRateAvgBpm: 62.5,
                 heartRateMaxBpm: 148,
                 restingHeartRateBpm: 58,
-                restingHeartRateMeasuredAt: generatedAt
+                restingHeartRateMeasuredAt: generatedAt,
+                hrvMs: 65.0,
+                vo2Max: 46.2,
+                vo2MaxMeasuredAt: measuredAt,
+                respiratoryRateRpm: 14.2,
+                bloodOxygenPct: 98.4
             ),
             hearing: HearingSummary(headphoneAudioExposureDb: 68.4),
             sleep: SleepSummary(
@@ -105,6 +113,17 @@ nonisolated enum ManagedNoteRenderer {
             ),
             warnings: ["heart_rate: 查询失败"]
         )
+
+        let sampleBaseline = HealthBaselineContext(
+            hrvBaseline: MetricBaselineStats(mean: 58.2, stdDev: 7.4, sampleCount: 45, windowDays: 60),
+            restingHeartRateBaseline: MetricBaselineStats(mean: 59.5, stdDev: 2.1, sampleCount: 48, windowDays: 60),
+            activeEnergyBaseline: MetricBaselineStats(mean: 520.0, stdDev: 110.0, sampleCount: 48, windowDays: 60),
+            sleepDurationBaselineSeconds: MetricBaselineStats(mean: 26_100, stdDev: 1_800, sampleCount: 7, windowDays: 7),
+            recentSleepDurationsSeconds: [25_800, 26_400, 27_000, 26_100, 27_600, 26_700, 26_400],
+            sleepTargetSeconds: 27_000
+        )
+        health.analysis = HealthAnalyticsEngine.analyze(health: health, baseline: sampleBaseline)
+        return health
     }
 
     private static func yamlInterior(
@@ -188,6 +207,19 @@ nonisolated enum ManagedNoteRenderer {
         var skip = Set<HealthMetricID>()
         var lines: [String] = []
 
+        if group == .analysis {
+            if enabled.contains(.recoveryScore) && enabled.contains(.recoveryStatus) {
+                skip.insert(.recoveryStatus)
+            }
+            if enabled.contains(.exertionScore) && enabled.contains(.targetExertionMin) && enabled.contains(.targetExertionMax) {
+                skip.insert(.targetExertionMin)
+                skip.insert(.targetExertionMax)
+            }
+            if enabled.contains(.stressScore) && enabled.contains(.stressLevel) {
+                skip.insert(.stressLevel)
+            }
+        }
+
         if group == .heart {
             let rateIDs: [HealthMetricID] = [.heartRateMin, .heartRateAvg, .heartRateMax]
             if Set(rateIDs).isSubset(of: Set(enabled)) {
@@ -210,6 +242,9 @@ nonisolated enum ManagedNoteRenderer {
             if id == .restingHeartRateMeasuredAt, enabled.contains(.restingHeartRate) {
                 continue
             }
+            if id == .vo2MaxMeasuredAt, enabled.contains(.vo2Max) {
+                continue
+            }
             if id == .bodyWeightMeasuredAt, enabled.contains(.bodyWeight) {
                 continue
             }
@@ -221,6 +256,14 @@ nonisolated enum ManagedNoteRenderer {
                 locale: locale,
                 calendar: calendar
             ))
+        }
+
+        if group == .analysis, let insights = health.analysis?.insights, !insights.isEmpty {
+            let label = language == .chinese ? "洞察建议" : "Insights"
+            lines.append("- \(label):")
+            for insight in insights {
+                lines.append("  - \(insight.text(language: language))")
+            }
         }
 
         guard !lines.isEmpty else {
@@ -247,9 +290,71 @@ nonisolated enum ManagedNoteRenderer {
             locale: locale,
             calendar: calendar
         )
+        if id == .recoveryScore,
+           settings.metric(.recoveryStatus).enabled,
+           let status = health.analysis?.recoveryStatus,
+           health.analysis?.recoveryScore != nil
+        {
+            let statusText = status.displayName(language: language)
+            return language == .chinese
+                ? "- \(label): \(value)（\(statusText)）"
+                : "- \(label): \(value) (\(statusText))"
+        }
+        if id == .exertionScore,
+           settings.metric(.targetExertionMin).enabled,
+           settings.metric(.targetExertionMax).enabled,
+           let zone = health.analysis?.targetExertionZone
+        {
+            let zoneText = zone.formattedText(locale: locale)
+            if health.analysis?.exertionScore != nil {
+                return language == .chinese
+                    ? "- \(label): \(value)（目标区间: \(zoneText)）"
+                    : "- \(label): \(value) (Target zone: \(zoneText))"
+            } else {
+                return language == .chinese
+                    ? "- \(label): \(value)（推荐目标区间: \(zoneText)）"
+                    : "- \(label): \(value) (Target zone: \(zoneText))"
+            }
+        }
+        if id == .stressScore,
+           settings.metric(.stressLevel).enabled,
+           let level = health.analysis?.stressLevel,
+           health.analysis?.stressScore != nil
+        {
+            let levelText = level.displayName(language: language)
+            return language == .chinese
+                ? "- \(label): \(value)（\(levelText)）"
+                : "- \(label): \(value) (\(levelText))"
+        }
+        if id == .hrvBaseline,
+           let delta = health.analysis?.hrvDeltaPct,
+           health.analysis?.hrvBaselineMs != nil
+        {
+            let sign = delta >= 0 ? "+" : ""
+            let formatted = formatBodyDouble(delta, digits: 1, locale: locale) ?? "\(delta)"
+            return language == .chinese
+                ? "- \(label): \(value)（今日 \(sign)\(formatted)%）"
+                : "- \(label): \(value) (today \(sign)\(formatted)%)"
+        }
+        if id == .rhrBaseline,
+           let delta = health.analysis?.rhrDeltaBpm,
+           health.analysis?.rhrBaselineBpm != nil
+        {
+            let sign = delta >= 0 ? "+" : ""
+            let formatted = formatBodyDouble(delta, digits: 1, locale: locale) ?? "\(delta)"
+            return language == .chinese
+                ? "- \(label): \(value)（今日 \(sign)\(formatted) bpm）"
+                : "- \(label): \(value) (today \(sign)\(formatted) bpm)"
+        }
         if id == .restingHeartRate, settings.metric(.restingHeartRateMeasuredAt).enabled,
            let measured = health.heart.restingHeartRateMeasuredAt,
            health.heart.restingHeartRateBpm != nil
+        {
+            return "- \(label): \(value) · \(displayTimestamp(measured, language: language, timeZone: calendar.timeZone))"
+        }
+        if id == .vo2Max, settings.metric(.vo2MaxMeasuredAt).enabled,
+           let measured = health.heart.vo2MaxMeasuredAt,
+           health.heart.vo2Max != nil
         {
             return "- \(label): \(value) · \(displayTimestamp(measured, language: language, timeZone: calendar.timeZone))"
         }
@@ -276,6 +381,32 @@ nonisolated enum ManagedNoteRenderer {
         if let checkInText = checkInDisplay(id: id, health: health, language: language) {
             return checkInText
         }
+        if id == .recoveryStatus {
+            return health.analysis?.recoveryStatus?.displayName(language: language) ?? language.noDataText
+        }
+        if id == .stressLevel {
+            return health.analysis?.stressLevel?.displayName(language: language) ?? language.noDataText
+        }
+        if id == .sleepDebt {
+            guard let minutes = health.analysis?.sleepDebtMinutes else {
+                return language.noDataText
+            }
+            return durationText(Double(minutes * 60), language: language)
+        }
+        if id == .recoveryScore || id == .sleepScore || id == .bodyBattery {
+            if case let .int(value) = HealthMetricValue.raw(id, from: health) {
+                return "\(value)%"
+            }
+            return language.noDataText
+        }
+        if id == .exertionScore {
+            if case let .double(value) = HealthMetricValue.raw(id, from: health),
+               let number = formattedBodyNumber(value, id: id, metric: metric, locale: locale)
+            {
+                return "\(number) / 10"
+            }
+            return language.noDataText
+        }
 
         switch HealthMetricValue.raw(id, from: health) {
         case .missing:
@@ -290,6 +421,9 @@ nonisolated enum ManagedNoteRenderer {
                 return language.noDataText
             }
             let unit = metric.unit.displaySymbol
+            if unit == "%" {
+                return "\(number)%"
+            }
             return unit.isEmpty ? number : "\(number) \(unit)"
         case let .string(value):
             if id == .discomfortNote || id == .dailyNote {
@@ -406,7 +540,7 @@ nonisolated enum ManagedNoteRenderer {
     }
 
     private static func formatBodyDouble(_ value: Double, digits: Int, locale: Locale) -> String? {
-        guard YAMLQuotedString.decimal(value, maximumFractionDigits: max(digits, 6)) != nil else {
+        guard value.isFinite else {
             return nil
         }
         return value.formatted(.number.precision(.fractionLength(0...max(digits, 0))).locale(locale))

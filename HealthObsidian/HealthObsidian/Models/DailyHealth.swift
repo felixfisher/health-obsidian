@@ -17,6 +17,7 @@ nonisolated struct DailyHealth: Equatable, Sendable {
     var sleep: SleepSummary?
     var body: BodyMeasurement
     var checkIn: DailyCheckIn?
+    var analysis: DailyHealthAnalysis?
     var warnings: [String]
 
     init(
@@ -31,6 +32,7 @@ nonisolated struct DailyHealth: Equatable, Sendable {
         sleep: SleepSummary? = nil,
         body: BodyMeasurement = BodyMeasurement(),
         checkIn: DailyCheckIn? = nil,
+        analysis: DailyHealthAnalysis? = nil,
         warnings: [String] = []
     ) {
         self.reportDate = reportDate
@@ -44,6 +46,7 @@ nonisolated struct DailyHealth: Equatable, Sendable {
         self.sleep = sleep
         self.body = body
         self.checkIn = checkIn
+        self.analysis = analysis
         self.warnings = warnings
     }
 
@@ -69,8 +72,26 @@ nonisolated struct DailyHealth: Equatable, Sendable {
 nonisolated struct ActivitySummary: Equatable, Sendable {
     var steps: Int?
     var walkingRunningDistanceKm: Double?
+    var activeEnergyKcal: Double?
+    var exerciseMinutes: Double?
     var restingEnergyKcal: Double?
     var flightsClimbed: Int?
+
+    init(
+        steps: Int? = nil,
+        walkingRunningDistanceKm: Double? = nil,
+        activeEnergyKcal: Double? = nil,
+        exerciseMinutes: Double? = nil,
+        restingEnergyKcal: Double? = nil,
+        flightsClimbed: Int? = nil
+    ) {
+        self.steps = steps
+        self.walkingRunningDistanceKm = walkingRunningDistanceKm
+        self.activeEnergyKcal = activeEnergyKcal
+        self.exerciseMinutes = exerciseMinutes
+        self.restingEnergyKcal = restingEnergyKcal
+        self.flightsClimbed = flightsClimbed
+    }
 }
 
 nonisolated struct MobilitySummary: Equatable, Sendable {
@@ -84,6 +105,35 @@ nonisolated struct HeartSummary: Equatable, Sendable {
     var heartRateMaxBpm: Double?
     var restingHeartRateBpm: Double?
     var restingHeartRateMeasuredAt: Date?
+    var hrvMs: Double?
+    var vo2Max: Double?
+    var vo2MaxMeasuredAt: Date?
+    var respiratoryRateRpm: Double?
+    var bloodOxygenPct: Double?
+
+    init(
+        heartRateMinBpm: Double? = nil,
+        heartRateAvgBpm: Double? = nil,
+        heartRateMaxBpm: Double? = nil,
+        restingHeartRateBpm: Double? = nil,
+        restingHeartRateMeasuredAt: Date? = nil,
+        hrvMs: Double? = nil,
+        vo2Max: Double? = nil,
+        vo2MaxMeasuredAt: Date? = nil,
+        respiratoryRateRpm: Double? = nil,
+        bloodOxygenPct: Double? = nil
+    ) {
+        self.heartRateMinBpm = heartRateMinBpm
+        self.heartRateAvgBpm = heartRateAvgBpm
+        self.heartRateMaxBpm = heartRateMaxBpm
+        self.restingHeartRateBpm = restingHeartRateBpm
+        self.restingHeartRateMeasuredAt = restingHeartRateMeasuredAt
+        self.hrvMs = hrvMs
+        self.vo2Max = vo2Max
+        self.vo2MaxMeasuredAt = vo2MaxMeasuredAt
+        self.respiratoryRateRpm = respiratoryRateRpm
+        self.bloodOxygenPct = bloodOxygenPct
+    }
 }
 
 nonisolated struct HearingSummary: Equatable, Sendable {

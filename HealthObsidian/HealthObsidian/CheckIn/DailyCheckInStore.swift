@@ -37,6 +37,10 @@ final class DailyCheckInStore: ObservableObject, DailyCheckInProviding {
         checkIn(for: reportDate, calendar: calendar)
     }
 
+    func allCheckIns() -> [String: DailyCheckIn] {
+        loadAll()
+    }
+
     func save(_ checkIn: DailyCheckIn) throws {
         let record = checkIn.normalized()
         var records = loadAll()

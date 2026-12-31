@@ -89,7 +89,7 @@ struct ExportSettingsView: View {
             TextEditor(text: $draft.bodyTemplate)
                 .font(.system(.footnote, design: .monospaced))
                 .frame(minHeight: 180)
-            Text("只支持 {{date}}、{{activity_date}}、{{generated_at}} 以及活动/步态/心率/听力/睡眠/身体/身体感受/警告区块标记。")
+            Text("只支持 {{date}}、{{activity_date}}、{{generated_at}} 以及健康分析/活动/步态/心率/听力/睡眠/身体/身体感受/警告区块标记。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
